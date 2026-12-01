@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EchoCam — Acoustic Clap Imaging</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #141923;
+      --border: #232c3d;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.35);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --danger: #f43f5e;
+      --success: #10b981;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 820px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 18px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+    }
+
+    .brand h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+
+    .brand p {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: #0f141e;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .status-pill.listening {
+      color: var(--success);
+      border-color: rgba(16, 185, 129, 0.4);
+    }
+
+    .status-pill.listening .status-dot {
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+
+    .status-pill.capturing {
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .status-pill.capturing .status-dot {
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+    }
+
+    .viewport {
+      position: relative;
+      background: #06080c;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      aspect-ratio: 4 / 3;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #photoCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      pointer-events: none;
+      color: var(--muted);
+      gap: 8px;
+    }
+
+    .placeholder.hidden {
+      display: none;
+    }
+
+    .flash {
+      position: absolute;
+      inset: 0;
+      background: #fff;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.35s ease-out;
+    }
+
+    .flash.active {
+      opacity: 0.75;
+      transition: none;
+    }
+
+    .meter-bar {
+      width: 100%;
+      height: 8px;
+      background: #0f141e;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--success), var(--accent), var(--danger));
+      transition: width 0.05s linear;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      padding: 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+    }
+
+    button, select {
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #1b2230;
+      color: var(--text);
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    button:hover:not(:disabled), select:hover {
+      border-color: var(--accent);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #06101a;
+      border-color: var(--accent);
+    }
+
+    button.primary:hover:not(:disabled) {
+      box-shadow: 0 0 16px var(--accent-glow);
+    }
+
+    button.stop {
+      background: var(--danger);
+      color: #fff;
+      border-color: var(--danger);
+    }
+
+    .slider-wrap {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      padding: 0 6px;
+    }
+
+    .slider-wrap label {
+      font-size: 0.75rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+
+    .telemetry {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    .metric {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    .metric .label {
+      font-size: 0.72rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .metric .value {
+      font-size: 1rem;
+      font-weight: 700;
+      margin-top: 4px;
+      color: var(--text);
+    }
+
+    @media (max-width: 600px) {
+      .telemetry {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <h1>EchoCam</h1>
+        <p>Camera-Free Acoustic Reflection & Material Imaging</p>
+      </div>
+      <div id="statusPill" class="status-pill">
+        <span class="status-dot"></span>
+        <span id="statusText">Mic Off</span>
+      </div>
+    </header>
+
+    <div class="viewport">
+      <canvas id="photoCanvas" width="800" height="600"></canvas>
+      <div id="placeholder" class="placeholder">
+        <strong>No Acoustic Capture Yet</strong>
+        <span>Press "Start Listening" and clap once sharply toward nearby objects.</span>
+      </div>
+      <div id="flash" class="flash"></div>
+    </div>
+
+    <div class="meter-bar">
+      <div id="meterFill" class="meter-fill"></div>
+    </div>
+
+    <div class="controls">
+      <button id="toggleMicBtn" class="primary">Start Listening</button>
+      <select id="modeSelect">
+        <option value="depth">Acoustic Depth Render</option>
+        <option value="sonar">Polar Echo Map</option>
+        <option value="spectral">Material Spectrum Field</option>
+      </select>
+      <div class="slider-wrap">
+        <label>
+          <span>Clap Threshold</span>
+          <span id="threshVal">0.35</span>
+        </label>
+        <input id="thresholdSlider" type="range" min="0.10" max="0.85" step="0.05" value="0.35" />
+      </div>
+      <button id="saveBtn" disabled>Download Photo</button>
+    </div>
+
+    <div class="telemetry">
+      <div class="metric">
+        <div class="label">Primary Surface</div>
+        <div id="mSurface" class="value">—</div>
+      </div>
+      <div class="metric">
+        <div class="label">Nearest Echo</div>
+        <div id="mDistance" class="value">—</div>
+      </div>
+      <div class="metric">
+        <div class="label">Dominant Freq</div>
+        <div id="mFreq" class="value">—</div>
+      </div>
+      <div class="metric">
+        <div class="label">Decay Clarity</div>
+        <div id="mDecay" class="value">—</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('photoCanvas');
+    const ctx = canvas.getContext('2d');
+    const toggleMicBtn = document.getElementById('toggleMicBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const modeSelect = document.getElementById('modeSelect');
+    const thresholdSlider = document.getElementById('thresholdSlider');
+    const threshVal = document.getElementById('threshVal');
+    const meterFill = document.getElementById('meterFill');
+    const statusPill = document.getElementById('statusPill');
+    const statusText = document.getElementById('statusText');
+    const placeholder = document.getElementById('placeholder');
+    const flash = document.getElementById('flash');
+
+    const mSurface = document.getElementById('mSurface');
+    const mDistance = document.getElementById('mDistance');
+    const mFreq = document.getElementById('mFreq');
+    const mDecay = document.getElementById('mDecay');
+
+    const SPEED_OF_SOUND = 343; // m/s
+    const CAPTURE_DURATION_MS = 120; // captures reflections up to ~20m roundtrip
+
+    let audioCtx = null;
+    let mediaStream = null;
+    let processor = null;
+    let source = null;
+    let isListening = false;
+    let isCapturing = false;
+    let cooldownUntil = 0;
+
+    let sampleRate = 48000;
+    let captureBuffer = [];
+    let targetSamples = 0;
+    let lastAcousticData = null;
+
+    thresholdSlider.addEventListener('input', () => {
+      threshVal.textContent = parseFloat(thresholdSlider.value).toFixed(2);
+    });
+
+    modeSelect.addEventListener('change', () => {
+      if (lastAcousticData) {
+        renderAcousticPhoto(lastAcousticData, modeSelect.value);
+      }
+    });
+
+    toggleMicBtn.addEventListener('click', () => {
+      if (isListening) stopListening();
+      else startListening();
+    });
+
+    saveBtn.addEventListener('click', () => {
+      const link = document.createElement('a');
+      link.download = `echocam-${Date.now()}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    });
+
+    function setStatus(state, text) {
+      statusPill.className = 'status-pill ' + state;
+      statusText.textContent = text;
+    }
+
+    async function startListening() {
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false
+          }
+        });
+
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        sampleRate = audioCtx.sampleRate;
+        targetSamples = Math.floor((CAPTURE_DURATION_MS / 1000) * sampleRate);
+
+        source = audioCtx.createMediaStreamSource(mediaStream);
+        processor = audioCtx.createScriptProcessor(1024, 1, 1);
+
+        processor.onaudioprocess = (event) => {
+          const input = event.inputBuffer.getChannelData(0);
+          processAudioChunk(input);
+        };
+
+        source.connect(processor);
+        processor.connect(audioCtx.destination);
+
+        isListening = true;
+        toggleMicBtn.textContent = 'Stop Listening';
+        toggleMicBtn.classList.remove('primary');
+        toggleMicBtn.classList.add('stop');
+        setStatus('listening', 'Listening for Clap');
+      } catch (err) {
+        alert('Microphone access failed: ' + err.message);
+      }
+    }
+
+    function stopListening() {
+      if (processor) {
+        processor.disconnect();
+        processor = null;
+      }
+      if (source) {
+        source.disconnect();
+        source = null;
+      }
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+      }
+      if (audioCtx) {
+        audioCtx.close();
+        audioCtx = null;
+      }
+      isListening = false;
+      isCapturing = false;
+      meterFill.style.width = '0%';
+      toggleMicBtn.textContent = 'Start Listening';
+      toggleMicBtn.classList.remove('stop');
+      toggleMicBtn.classList.add('primary');
+      setStatus('', 'Mic Off');
+    }
+
+    function processAudioChunk(chunk) {
+      let peak = 0;
+      let peakIndex = -1;
+
+      for (let i = 0; i < chunk.length; i++) {
+        const abs = Math.abs(chunk[i]);
+        if (abs > peak) {
+          peak = abs;
+          peakIndex = i;
+        }
+      }
+
+      meterFill.style.width = Math.min(100, peak * 130) + '%';
+
+      const now = performance.now();
+      const threshold = parseFloat(thresholdSlider.value);
+
+      if (!isCapturing && now > cooldownUntil && peak >= threshold) {
+        isCapturing = true;
+        captureBuffer = [];
+        setStatus('capturing', 'Capturing Echoes...');
+        for (let i = peakIndex; i < chunk.length; i++) {
+          captureBuffer.push(chunk[i]);
+        }
+        return;
+      }
+
+      if (isCapturing) {
+        for (let i = 0; i < chunk.length; i++) {
+          captureBuffer.push(chunk[i]);
+          if (captureBuffer.length >= targetSamples) {
+            isCapturing = false;
+            cooldownUntil = performance.now() + 900;
+            const samples = new Float32Array(captureBuffer);
+            captureBuffer = [];
+            onImpulseCaptured(samples);
+            setTimeout(() => {
+              if (isListening) setStatus('listening', 'Listening for Clap');
+            }, 350);
+            break;
+          }
+        }
+      }
+    }
+
+    // Radix-2 Cooley-Tukey FFT
+    function computeFFT(signal) {
+      const n = signal.length;
+      const re = new Float32Array(n);
+      const im = new Float32Array(n);
+
+      for (let i = 0; i < n; i++) {
+        // Hann window
+        const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (n - 1)));
+        re[i] = signal[i] * w;
+      }
+
+      let j = 0;
+      for (let i = 0; i < n; i++) {
+        if (i < j) {
+          [re[i], re[j]] = [re[j], re[i]];
+          [im[i], im[j]] = [im[j], im[i]];
+        }
+        let m = n >> 1;
+        while (m >= 1 && j >= m) {
+          j -= m;
+          m >>= 1;
+        }
+        j += m;
+      }
+
+      for (let size = 2; size <= n; size <<= 1) {
+        const half = size >> 1;
+        const angleStep = (-2 * Math.PI) / size;
+        for (let i = 0; i < n; i += size) {
+          for (let k = 0; k < half; k++) {
+            const angle = angleStep * k;
+            const wr = Math.cos(angle);
+            const wi = Math.sin(angle);
+            const tr = wr * re[i + k + half] - wi * im[i + k + half];
+            const ti = wr * im[i + k + half] + wi * re[i + k + half];
+            re[i + k + half] = re[i + k] - tr;
+            im[i + k + half] = im[i + k] - ti;
+            re[i + k] += tr;
+            im[i + k] += ti;
+          }
+        }
+      }
+
+      const mags = new Float32Array(n / 2);
+      for (let i = 0; i < n / 2; i++) {
+        mags[i] = Math.hypot(re[i], im[i]) / (n / 2);
+      }
+      return mags;
+    }
+
+    function analyzeImpulse(samples) {
+      const fftSize = 256;
+      const hop = 64;
+      const slices = [];
+
+      let totalLow = 0;
+      let totalMid = 0;
+      let totalHigh = 0;
+      let maxSliceEnergy = 0;
+
+      const freqPerBin = sampleRate / fftSize;
+
+      for (let offset = 0; offset + fftSize <= samples.length; offset += hop) {
+        const frame = samples.subarray(offset, offset + fftSize);
+        const mags = computeFFT(frame);
+
+        let low = 0, mid = 0, high = 0, energy = 0, weightedFreq = 0;
+
+        for (let b = 1; b < mags.length; b++) {
+          const f = b * freqPerBin;
+          const m = mags[b];
+          energy += m;
+          weightedFreq += f * m;
+
+          if (f < 700) low += m;
+          else if (f < 2800) mid += m;
+          else high += m;
+        }
+
+        const timeSec = offset / sampleRate;
+        const distanceM = (timeSec * SPEED_OF_SOUND) / 2;
+        const centroid = energy > 1e-6 ? weightedFreq / energy : 0;
+
+        if (energy > maxSliceEnergy) maxSliceEnergy = energy;
+
+        // Ignore direct clap blast (first ~4ms) when estimating reflected material
+        if (timeSec > 0.004) {
+          totalLow += low;
+          totalMid += mid;
+          totalHigh += high;
+        }
+
+        slices.push({
+          timeSec,
+          distanceM,
+          mags,
+          low,
+          mid,
+          high,
+          energy,
+          centroid
+        });
+      }
+
+      // Detect strongest distinct reflection after direct pulse (> 5ms)
+      let nearestEchoDist = 0;
+      let bestEchoPeak = 0;
+      for (let i = 1; i < slices.length - 1; i++) {
+        if (slices[i].timeSec < 0.005) continue;
+        const prev = slices[i - 1].energy;
+        const curr = slices[i].energy;
+        const next = slices[i + 1].energy;
+        if (curr > prev && curr > next && curr > bestEchoPeak) {
+          bestEchoPeak = curr;
+          nearestEchoDist = slices[i].distanceM;
+        }
+      }
+
+      const totalSpec = totalLow + totalMid + totalHigh + 1e-9;
+      const lowRatio = totalLow / totalSpec;
+      const midRatio = totalMid / totalSpec;
+      const highRatio = totalHigh / totalSpec;
+
+      let surfaceEstimate = 'Mixed Room';
+      if (highRatio > 0.42) surfaceEstimate = 'Glass / Metal';
+      else if (midRatio > 0.46) surfaceEstimate = 'Wood / Hard Wall';
+      else if (lowRatio > 0.48) surfaceEstimate = 'Fabric / Soft';
+      else if (highRatio > 0.30 && midRatio > 0.30) surfaceEstimate = 'Tile / Concrete';
+
+      // Dominant frequency across reflections
+      let peakFreq = 0;
+      let peakFreqAmp = 0;
+      const avgBins = new Float32Array(fftSize / 2);
+      const validSlices = slices.filter((s) => s.timeSec > 0.004);
+      for (const s of validSlices) {
+        for (let b = 1; b < avgBins.length; b++) {
+          avgBins[b] += s.mags[b];
+        }
+      }
+      for (let b = 1; b < avgBins.length; b++) {
+        if (avgBins[b] > peakFreqAmp) {
+          peakFreqAmp = avgBins[b];
+          peakFreq = b * freqPerBin;
+        }
+      }
+
+      // Early-to-late energy ratio (clarity)
+      let earlyE = 0, lateE = 0;
+      for (const s of slices) {
+        if (s.timeSec <= 0.035) earlyE += s.energy;
+        else lateE += s.energy;
+      }
+      const clarityDb = 10 * Math.log10((earlyE + 1e-6) / (lateE + 1e-6));
+
+      return {
+        slices,
+        maxSliceEnergy: maxSliceEnergy || 1,
+        lowRatio,
+        midRatio,
+        highRatio,
+        surfaceEstimate,
+        nearestEchoDist,
+        peakFreq,
+        clarityDb,
+        samples
+      };
+    }
+
+    function onImpulseCaptured(samples) {
+      triggerFlash();
+      const data = analyzeImpulse(samples);
+      lastAcousticData = data;
+
+      placeholder.classList.add('hidden');
+      saveBtn.disabled = false;
+
+      mSurface.textContent = data.surfaceEstimate;
+      mDistance.textContent = data.nearestEchoDist > 0
+        ? data.nearestEchoDist.toFixed(2) + ' m'
+        : 'Open Space';
+      mFreq.textContent = Math.round(data.peakFreq) + ' Hz';
+      mDecay.textContent = data.clarityDb.toFixed(1) + ' dB';
+
+      renderAcousticPhoto(data, modeSelect.value);
+    }
+
+    function triggerFlash() {
+      flash.classList.add('active');
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          flash.classList.remove('active');
+        });
+      });
+    }
+
+    function acousticColor(low, mid, high, intensity) {
+      const sum = low + mid + high + 1e-9;
+      const rNorm = low / sum;
+      const gNorm = mid / sum;
+      const bNorm = high / sum;
+
+      // Map acoustic material bands to RGB photographic tones
+      // Low (soft/deep) -> warm amber/crimson, Mid (wood/wall) -> emerald/gold, High (glass/metal) -> cyan/white
+      const lum = Math.pow(Math.min(1, intensity), 0.65);
+      const r = Math.min(255, Math.floor((rNorm * 255 + gNorm * 110 + bNorm * 70) * lum * 1.45));
+      const g = Math.min(255, Math.floor((rNorm * 85 + gNorm * 235 + bNorm * 195) * lum * 1.35));
+      const b = Math.min(255, Math.floor((rNorm * 65 + gNorm * 145 + bNorm * 255) * lum * 1.55));
+      return [r, g, b];
+    }
+
+    function renderAcousticPhoto(data, mode) {
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.fillStyle = '#05070b';
+      ctx.fillRect(0, 0, w, h);
+
+      if (mode === 'depth') {
+        renderDepthScene(data, w, h);
+      } else if (mode === 'sonar') {
+        renderPolarSonar(data, w, h);
+      } else {
+        renderSpectralField(data, w, h);
+      }
+
+      drawPhotoStamp(data, w, h);
+    }
+
+    // Mode 1: Perspective Acoustic Depth Photo
+    function renderDepthScene(data, w, h) {
+      const img = ctx.createImageData(w, h);
+      const px = img.data;
+      const slices = data.slices;
+      const numSlices = slices.length;
+      const cx = w / 2;
+      const cy = h * 0.52;
+      const maxR = Math.hypot(cx, cy);
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const dx = (x - cx) / maxR;
+          const dy = (y - cy) / maxR;
+          const distNorm = Math.min(0.999, Math.hypot(dx, dy));
+          const angle = Math.atan2(dy, dx);
+
+          // Map radial depth to echo arrival time
+          const slicePos = distNorm * (numSlices - 1);
+          const idx = Math.floor(slicePos);
+          const frac = slicePos - idx;
+          const sA = slices[idx];
+          const sB = slices[Math.min(numSlices - 1, idx + 1)];
+
+          // Map angle across frequency bins to reconstruct object contours
+          const angleNorm = (angle + Math.PI) / (2 * Math.PI);
+          const binIdx = Math.max(1, Math.min(sA.mags.length - 1, Math.floor(angleNorm * (sA.mags.length - 1))));
+          const mirrorBin = Math.max(1, Math.min(sA.mags.length - 1, Math.floor((1 - Math.abs(dx)) * (sA.mags.length * 0.65))));
+
+          const binVal = (sA.mags[binIdx] * (1 - frac) + sB.mags[binIdx] * frac) * 0.6 +
+                         (sA.mags[mirrorBin] * (1 - frac) + sB.mags[mirrorBin] * frac) * 0.4;
+
+          const energy = (sA.energy * (1 - frac) + sB.energy * frac) / data.maxSliceEnergy;
+          const low = sA.low * (1 - frac) + sB.low * frac;
+          const mid = sA.mid * (1 - frac) + sB.mid * frac;
+          const high = sA.high * (1 - frac) + sB.high * frac;
+
+          // Edge contour modulation from real spectral variation
+          const contour = Math.sin(distNorm * 18 + binVal * 42) * 0.14 + 0.86;
+          const horizonShading = 1 - Math.abs(dy) * 0.35;
+          const intensity = Math.min(1, (energy * 1.65 + binVal * 8.5) * contour * horizonShading);
+
+          const [r, g, b] = acousticColor(low, mid, high, intensity);
+          const p = (y * w + x) * 4;
+          px[p] = r;
+          px[p + 1] = g;
+          px[p + 2] = b;
+          px[p + 3] = 255;
+        }
+      }
+
+      ctx.putImageData(img, 0, 0);
+
+      // Subtle architectural depth contours based on strong echo peaks
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (let i = 2; i < slices.length - 2; i++) {
+        const s = slices[i];
+        const normE = s.energy / data.maxSliceEnergy;
+        if (normE > 0.18 && s.energy > slices[i - 1].energy && s.energy > slices[i + 1].energy) {
+          const radius = (i / slices.length) * maxR;
+          const [r, g, b] = acousticColor(s.low, s.mid, s.high, 0.9);
+          ctx.strokeStyle = `rgba(${r},${g},${b},${Math.min(0.6, normE)})`;
+          ctx.lineWidth = 1.5 + normE * 3;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, radius * 1.15, radius * 0.82, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Mode 2: Polar Echolocation Map
+    function renderPolarSonar(data, w, h) {
+      const cx = w / 2;
+      const cy = h / 2;
+      const maxR = Math.min(w, h) * 0.45;
+      const slices = data.slices;
+
+      // Range rings
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.lineWidth = 1;
+      for (let r = 1; r <= 5; r++) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, (maxR / 5) * r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Draw acoustic reflection blobs per time-distance slice & frequency angle
+      for (let i = 1; i < slices.length; i++) {
+        const s = slices[i];
+        const radius = (i / slices.length) * maxR;
+        const bins = s.mags.length;
+
+        for (let b = 2; b < bins; b += 2) {
+          const amp = s.mags[b] / (data.maxSliceEnergy * 0.08 + 1e-6);
+          if (amp < 0.08) continue;
+
+          const theta = (b / bins) * Math.PI * 2 - Math.PI / 2;
+          const x = cx + Math.cos(theta) * radius;
+          const y = cy + Math.sin(theta) * radius;
+
+          const [r, g, bl] = acousticColor(s.low, s.mid, s.high, Math.min(1, amp));
+          const dotSize = Math.min(14, 2 + amp * 7);
+
+          const grad = ctx.createRadialGradient(x, y, 0, x, y, dotSize);
+          grad.addColorStop(0, `rgba(${r},${g},${bl},${Math.min(0.9, amp)})`);
+          grad.addColorStop(1, `rgba(${r},${g},${bl},0)`);
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(x, y, dotSize, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Mode 3: Spectral Material Field (Distance vs Frequency)
+    function renderSpectralField(data, w, h) {
+      const slices = data.slices;
+      const cols = slices.length;
+      const bins = slices[0].mags.length;
+      const cellW = w / cols;
+      const cellH = h / bins;
+
+      for (let x = 0; x < cols; x++) {
+        const s = slices[x];
+        for (let b = 0; b < bins; b++) {
+          const mag = s.mags[b];
+          const intensity = Math.min(1, Math.log1p(mag * 65) / 2.2);
+          const [r, g, bl] = acousticColor(
+            b < bins * 0.2 ? 1 : 0.1,
+            b >= bins * 0.2 && b < bins * 0.55 ? 1 : 0.1,
+            b >= bins * 0.55 ? 1 : 0.1,
+            intensity
+          );
+          ctx.fillStyle = `rgb(${r},${g},${bl})`;
+          ctx.fillRect(x * cellW, h - (b + 1) * cellH, Math.ceil(cellW + 1), Math.ceil(cellH + 1));
+        }
+      }
+    }
+
+    function drawPhotoStamp(data, w, h) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(6, 10, 16, 0.62)';
+      ctx.fillRect(14, h - 42, 340, 28);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '600 12px monospace';
+      ctx.fillText(
+        `ECHOCAM | ${data.surfaceEstimate.toUpperCase()} | ${data.nearestEchoDist.toFixed(2)}m | ${Math.round(data.peakFreq)}Hz`,
+        24,
+        h - 24
+      );
+      ctx.restore();
+    }
+  </script>
+</body>
+</html>
